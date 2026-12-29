@@ -6,9 +6,9 @@ PORT="${PORT:-8000}"
 
 ./scripts/db.sh start
 if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi
-if [ backend/requirements.txt -nt .venv/.installed ]; then
+if [ backend/requirements.txt -nt .venv/.installed ] || [ backend/requirements-dev.txt -nt .venv/.installed ]; then
   echo "Installing Python packages..."
-  .venv/bin/pip install -q --disable-pip-version-check -r backend/requirements.txt && touch .venv/.installed
+  .venv/bin/pip install -q --disable-pip-version-check -r backend/requirements-dev.txt && touch .venv/.installed
 fi
 if [ ! -d frontend/node_modules ]; then echo "Installing website packages..."; npm --prefix frontend ci --silent; fi
 if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html -type f | head -1)" ]; then

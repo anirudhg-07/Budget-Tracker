@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from ..deps import DB, CurrentUser
 from ..models import User
 from ..schemas import LoginIn, RegisterIn, UserOut
-from ..security import end_session, hash_password, login_limiter, start_session, verify_password
+from ..security import LoginAttempts, end_session, hash_password, start_session, verify_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -25,13 +25,12 @@ def register(data: RegisterIn, response: Response, db: DB):
 
 @router.post("/login", response_model=UserOut)
 def login(data: LoginIn, request: Request, response: Response, db: DB):
-    key = f"{request.client.host if request.client else ''}|{data.email}"
-    login_limiter.check(key)
+    attempts = LoginAttempts(db, request, data.email)
+    attempts.record()
     user = db.scalar(select(User).where(User.email == data.email))
     if not verify_password(data.password, user.password_hash if user else None):
-        login_limiter.fail(key)
         raise HTTPException(400, "Email or password is incorrect")
-    login_limiter.reset(key)
+    attempts.clear()
     start_session(response, user)
     return user
 

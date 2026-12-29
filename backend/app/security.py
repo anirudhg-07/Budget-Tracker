@@ -1,14 +1,15 @@
-import time
-from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
-from .config import settings
-from .models import User
+from .config import ON_VERCEL, settings
+from .models import LoginAttempt, User
 
 COOKIE_NAME = "session"
 _hasher = PasswordHasher()
@@ -51,26 +52,34 @@ def read_session(token: str) -> tuple[int, int] | None:
         return None
 
 
-class LoginLimiter:
-    """Blocks password guessing: 8 failures per email and address in 15 minutes. In memory, per process."""
+MAX_ATTEMPTS, WINDOW = 8, timedelta(minutes=15)
 
-    def __init__(self, limit: int = 8, window: int = 900):
-        self.limit, self.window = limit, window
-        self.failures: dict[str, list[float]] = defaultdict(list)
 
-    def check(self, key: str) -> None:
-        cutoff = time.monotonic() - self.window
-        recent = [t for t in self.failures.pop(key, []) if t > cutoff]
-        if recent:
-            self.failures[key] = recent
-        if len(recent) >= self.limit:
+class LoginAttempts:
+    """Blocks password guessing: 8 tries per email and address in 15 minutes.
+
+    Kept in the database because online, each request may be handled by a different copy of the app.
+    """
+
+    def __init__(self, db: Session, request: Request, email: str):
+        address = request.client.host if request.client else ""
+        if ON_VERCEL:  # Vercel sets this header itself, so visitors can't fake it.
+            address = request.headers.get("x-forwarded-for", address)
+        self.db, self.key = db, sha256(f"{address}|{email}".encode()).hexdigest()
+
+    def record(self) -> None:
+        """Counted before the password is checked, so many guesses sent at once can't slip through."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        self.db.execute(delete(LoginAttempt).where(LoginAttempt.created_at < now - WINDOW))
+        attempt = LoginAttempt(key=self.key, created_at=now)
+        self.db.add(attempt)
+        self.db.commit()
+        count = self.db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == self.key))
+        if count > MAX_ATTEMPTS:
+            self.db.delete(attempt)
+            self.db.commit()
             raise HTTPException(429, "Too many attempts. Please wait 15 minutes and try again.")
 
-    def fail(self, key: str) -> None:
-        self.failures[key].append(time.monotonic())
-
-    def reset(self, key: str) -> None:
-        self.failures.pop(key, None)
-
-
-login_limiter = LoginLimiter()
+    def clear(self) -> None:
+        self.db.execute(delete(LoginAttempt).where(LoginAttempt.key == self.key))
+        self.db.commit()

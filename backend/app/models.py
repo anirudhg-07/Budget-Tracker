@@ -176,3 +176,13 @@ class SavingsContribution(Base):
     amount: Mapped[Decimal] = mapped_column(Money)
     date: Mapped[dt.date] = mapped_column(Date)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LoginAttempt(Base):
+    """Recent sign-in tries, used to block password guessing. Holds a hash, not the email or address."""
+    __tablename__ = "login_attempts"
+    __table_args__ = (Index("ix_login_attempt_key", "key"), Index("ix_login_attempt_created", "created_at"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime)

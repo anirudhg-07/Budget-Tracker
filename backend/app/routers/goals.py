@@ -45,7 +45,7 @@ def history(goal_id: int, user: CurrentUser, db: DB):
     owned(db, SavingsGoal, goal_id, user)
     return db.scalars(
         select(SavingsContribution).where(SavingsContribution.goal_id == goal_id)
-        .order_by(SavingsContribution.id.desc()).limit(50)
+        .order_by(SavingsContribution.created_at.desc(), SavingsContribution.id.desc()).limit(50)
     ).all()
 
 

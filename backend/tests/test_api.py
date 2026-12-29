@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.config import today
-from app.database import engine
+from app.database import connection_settings, engine
 from app.main import app
 from app.services.dates import add_months
 from app.services.recurring import next_on_or_after, occurrence
@@ -279,3 +279,26 @@ def test_unknown_api_path_is_json_404():
     assert TestClient(app).get("/api/nope").json() == {"detail": "Not found"}
     assert TestClient(app).get("/../.env").text.find("SECRET_KEY") == -1
     assert TestClient(app).get("/%2e%2e/%2e%2e/.env").text.find("SECRET_KEY") == -1
+
+
+def test_parallel_password_guesses_are_limited(client):
+    bad = {"email": "asha@example.com", "password": "wrong"}
+    with ThreadPoolExecutor(12) as pool:
+        codes = list(pool.map(lambda _: TestClient(app).post("/api/auth/login", json=bad).status_code, range(20)))
+    assert set(codes) == {400, 429} and codes.count(400) <= 8
+
+
+def test_successful_login_clears_failed_attempts(client):
+    good, bad = ({"email": "asha@example.com", "password": p} for p in ("sunny-day-42", "wrong"))
+    for _ in range(2):
+        assert [client.post("/api/auth/login", json=bad).status_code for _ in range(7)] == [400] * 7
+        assert client.post("/api/auth/login", json=good).status_code == 200
+
+
+def test_online_databases_are_always_encrypted():
+    url, args = connection_settings("mysql://abc.root:p%40ss@gateway.example.com:4000/test?ssl=x")
+    assert url.drivername == "mysql+pymysql" and url.username == "abc.root" and url.password == "p@ss"
+    assert args["ssl"].check_hostname and args["ssl"].verify_mode.name == "CERT_REQUIRED"
+    assert connection_settings("mysql://u:p@127.0.0.1:3307/x")[1] == {}
+    assert url.database == "test"
+    assert connection_settings("mysql://u:p@gateway.example.com:4000/sys")[0].database == "student_budget"
