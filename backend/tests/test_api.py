@@ -299,6 +299,6 @@ def test_online_databases_are_always_encrypted():
     url, args = connection_settings("mysql://abc.root:p%40ss@gateway.example.com:4000/test?ssl=x")
     assert url.drivername == "mysql+pymysql" and url.username == "abc.root" and url.password == "p@ss"
     assert args["ssl"].check_hostname and args["ssl"].verify_mode.name == "CERT_REQUIRED"
-    assert connection_settings("mysql://u:p@127.0.0.1:3307/x")[1] == {}
+    assert args["read_timeout"] and "ssl" not in connection_settings("mysql://u:p@127.0.0.1:3307/x")[1]
     assert url.database == "test"
     assert connection_settings("mysql://u:p@gateway.example.com:4000/sys")[0].database == "student_budget"

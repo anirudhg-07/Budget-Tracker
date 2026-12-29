@@ -9,14 +9,15 @@ echo "It stays hidden while you paste. Press Return when done."
 read -rs DATABASE_URL; echo
 case "$DATABASE_URL" in mysql*://*:*@*) ;; *) echo "That doesn't look like a full connection string."; exit 1 ;; esac
 export DATABASE_URL
+echo "Connecting. This can take a minute..."
 LOG="$(mktemp)"; trap 'rm -f "$LOG"' EXIT
 if { ../.venv/bin/python -m app.create_database && ../.venv/bin/alembic upgrade head; } 2>"$LOG"; then
   echo "Done. Your online database is ready."
 else
   if grep -q "Access denied" "$LOG"; then
     echo "The username or password was refused. Generate a new password, copy the whole string again and retry."
-  elif grep -q "Can't connect" "$LOG"; then
-    echo "Couldn't reach the database. Check your internet connection and that you copied the whole string."
+  elif grep -qE "Can't connect|timed out|Lost connection" "$LOG"; then
+    echo "Couldn't reach the database. Check your internet connection and that you copied the whole string, then run this again."
   else
     echo "That didn't work:"; grep -E "Error|error" "$LOG" | tail -2 | cut -c1-300
   fi

@@ -18,15 +18,17 @@ def connection_settings(address: str) -> tuple[URL, dict]:
     url = make_url(address.strip()).set(drivername="mysql+pymysql", query={"charset": "utf8mb4"})
     if url.database in SYSTEM_DATABASES:
         url = url.set(database=DEFAULT_DATABASE)
+    # Without these, a stalled network connection would wait forever.
+    timeouts = {"connect_timeout": 10, "read_timeout": 30, "write_timeout": 30}
     if url.host in LOCAL_HOSTS:
-        return url, {}
-    return url, {"ssl": ssl.create_default_context(cafile=certifi.where())}
+        return url, timeouts
+    return url, {**timeouts, "ssl": ssl.create_default_context(cafile=certifi.where())}
 
 
 url, connect_args = connection_settings(settings.database_url)
 engine = create_engine(
     url,
-    connect_args={"connect_timeout": 10, **connect_args},
+    connect_args=connect_args,
     pool_pre_ping=True,
     pool_recycle=300,
     isolation_level="READ COMMITTED",
